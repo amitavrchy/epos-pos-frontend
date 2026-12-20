@@ -21,21 +21,6 @@ async function request<T>(base: string, path: string, init: RequestInit = {}): P
   return body as T
 }
 
-/** Calls to the main backend (epos-backend). */
-export const backendApi = {
-  health: () => request<{ status: string }>(config.apiUrl, '/health'),
-  products: () => request<Product[]>(config.apiUrl, '/products'),
-}
-
-export interface Product {
-  id: string
-  name: string
-  price: number
-  category?: string
-  barcode?: string
-  color?: string
-}
-
 export interface ScanEvent {
   id: number
   source: string
@@ -52,14 +37,21 @@ export interface WeightReading {
   weight: number | null
   unit: string
   stable: boolean
+  net?:boolean
+  overCapacity?:boolean
+  underCapacity?:boolean
 }
 
 export interface PaymentResult {
   id: string
+  reference?: string
   status: string
   amount: number
   message?: string
   authCode?: string
+  cardBrand?: string
+  cardLast4?: string
+  processorTransactionId?: string
 }
 
 export interface DeviceInfo {
@@ -82,15 +74,47 @@ export const deviceApi = {
   openDrawer: (drawerId: string, reason: string) =>
     request<{ success: boolean }>(config.deviceServiceUrl, '/api/drawers/' + drawerId + '/open', { method: 'POST', body: JSON.stringify({ reason }) }),
   readWeight: (scaleId: string) => request<WeightReading>(config.deviceServiceUrl, '/api/scales/' + scaleId + '/weight'),
+  holdCard:(terminal:string,order:string,amount:number,currency:string)=>request<{reference:string;amount:number}>(config.deviceServiceUrl,'/api/payments/'+terminal+'/hold',{method:'POST',body:JSON.stringify({order,amount,currency,cardPresent:true})}),
+  captureCard:(terminal:string,order:string,reference:string,amount:number)=>request<PaymentResult>(config.deviceServiceUrl,'/api/payments/'+terminal+'/capture',{method:'POST',body:JSON.stringify({order,reference,amount})}),
   cardSale: (terminalId: string, reference: string, amount: number, currency: string, allowOffline = true) =>
     request<PaymentResult>(config.deviceServiceUrl, '/api/payments/' + terminalId + '/sale', {
       method: 'POST',
       body: JSON.stringify({ reference, amount, currency, allowOffline }),
     }),
+  /** F055: push the terminal's store-and-forward queue to the processor. */
+  syncOffline: (terminalId: string) =>
+    request<{ synced: number; failed: number; remaining: number; items: Array<{ queueId: string; state: string; result?: PaymentResult }> }>(config.deviceServiceUrl, '/api/payments/' + terminalId + '/sync', { method: 'POST' }),
+  /** F052/F053: card provider profiles known to the bridge. */
+  paymentProviders: () => request<{ adapters: string[]; providers: Array<{ id: string; name: string; models: Array<{ range: string; connections: string[] }>; requires: string[] }> }>(config.deviceServiceUrl, '/api/payments/providers'),
   updateCustomerDisplay: (displayId: string, state: unknown) =>
     request<unknown>(config.deviceServiceUrl, '/api/customer-display/' + displayId, { method: 'PUT', body: JSON.stringify(state) }),
   sendKitchenOrder: (order: unknown) =>
     request<unknown>(config.deviceServiceUrl, '/api/kitchen/orders', { method: 'POST', body: JSON.stringify(order) }),
+  /** Print a kitchen ticket on a specific kitchen printer, or let the bridge route by station when no id is given. */
+  printKitchenTicket: (ticket: unknown, printerId?: string) =>
+    printerId
+      ? request<unknown>(config.deviceServiceUrl, '/api/kitchen-printers/' + printerId + '/print', { method: 'POST', body: JSON.stringify(ticket) })
+      : request<unknown>(config.deviceServiceUrl, '/api/kitchen-printers/print', { method: 'POST', body: JSON.stringify({ ticket }) }),
+  devicesOfType: (type: string) => request<BridgeDeviceConfig[]>(config.deviceServiceUrl, '/api/devices?type=' + encodeURIComponent(type)),
+  saveDevice: (device: Partial<BridgeDeviceConfig> & { id: string }) =>
+    request<BridgeDeviceConfig>(config.deviceServiceUrl, '/api/devices', { method: 'POST', body: JSON.stringify(device) }),
+  discover: () => request<Record<string, unknown>>(config.deviceServiceUrl, '/api/devices/discover'),
+  cardRefund: (terminalId: string, reference: string, amount: number, currency: string, originalReference?: string) =>
+    request<PaymentResult>(config.deviceServiceUrl, '/api/payments/' + terminalId + '/refund', {
+      method: 'POST',
+      body: JSON.stringify({ reference, amount, currency, originalReference }),
+    }),
+}
+
+export interface BridgeDeviceConfig {
+  id: string
+  name: string
+  type: string
+  driver: string
+  enabled: boolean
+  status?: string
+  connection: { kind: string; host?: string; port?: number; path?: string; baudRate?:number; printerId?: string }
+  settings?: Record<string, unknown>
 }
 
 export interface BridgeEvent<T = unknown> {

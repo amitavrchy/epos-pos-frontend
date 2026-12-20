@@ -1,8 +1,11 @@
+import {hardware} from './lib/hardware'
+import {cachedBundle} from './lib/store'
 import { useEffect, useState } from 'react'
 import { config } from './config'
 import { deviceApi, subscribeBridge, type BridgeEvent } from './lib/api'
 
 interface ScreenState {
+  saleId?:string
   mode: 'idle' | 'cart' | 'tip' | 'payment' | 'receipt-options' | 'thank-you'
   items: { name: string; quantity: number; unitPrice: number; total?: number }[]
   subtotal?: number
@@ -13,7 +16,7 @@ interface ScreenState {
   idleMessage?: string
 }
 
-const DISPLAY_ID = 'customer-screen-1'
+const DISPLAY_ID=hardware().customerDisplayId
 const TIP_PRESETS = [10, 15, 20]
 
 /** Customer-facing screen: live cart, totals, tip selection, receipt options, idle screen. */
@@ -42,16 +45,23 @@ export function CustomerDisplay() {
     fetch(config.deviceServiceUrl + '/api/customer-display/' + DISPLAY_ID + '/action', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(body),
+      body: JSON.stringify({...body,saleId:state.saleId}),
     }).catch(() => undefined)
 
+  const [time,setTime]=useState(()=>new Date())
+  useEffect(()=>{const timer=setInterval(()=>setTime(new Date()),10000);return ()=>clearInterval(timer)},[])
+  const h=hardware()
+  const image=state.mode==='idle'?cachedBundle()?.company.displayImage:null
+  if(!h.displayEnabled)return <p>Customer display disabled</p>
   const cur = state.currency ?? ''
 
   return (
-    <div className={'customer mode-' + state.mode}>
+    <div className={'customer mode-' + state.mode} style={{background:h.darkDisplay?'#002333':'#f5f7fc',color:h.darkDisplay?'white':'#003a54'}}>
+      <time>{time.toLocaleTimeString([],{hour:'2-digit',minute:'2-digit',hour12:!h.clock24})}</time>
       <div className="customer-status">{connected ? '' : 'Waiting for device bridge…'}</div>
       {state.mode === 'idle' && (
         <div className="idle">
+          {image&&<img src={image} alt="" style={{maxHeight:'50vh',maxWidth:'90vw'}}/>}
           <h1>{state.idleMessage ?? 'Welcome'}</h1>
         </div>
       )}
@@ -91,8 +101,12 @@ export function CustomerDisplay() {
       {state.mode === 'receipt-options' && (
         <div className="receipt-options">
           <h2>How would you like your receipt?</h2>
-          {(['print', 'email', 'sms', 'none'] as const).map((o) => (
-            <button key={o} onClick={() => void send({ action: 'receipt-option', option: o })}>
+          {(['print','email','sms','none'] as const).map((o) => (
+            <button key={o} onClick={()=>{
+                const destination=o==='email'||o==='sms'?prompt('Enter '+o+' destination (queued locally only)')?.trim():undefined
+                if((o==='email'||o==='sms')&&!destination)return
+                void send({action:'receipt-option',option:o,destination})
+              }}>
               {o === 'none' ? 'No receipt' : o}
             </button>
           ))}

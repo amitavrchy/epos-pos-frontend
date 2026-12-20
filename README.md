@@ -2,17 +2,20 @@
 
 Cashier till application for touch terminals. React + TypeScript + Vite.
 
-The till shows a product grid, the current sale (cart) and a payment panel (Cash / Card).
-It talks to **epos-backend** for business data and to the local **epos-device-integration** bridge for hardware:
+Flow: **activate** (Back Office login, pick a till licence, bound to this terminal) → **catalogue sync** (`/v1/sync/pull`) → **staff PIN login** → **opening float** (when the previous End of Day was completed) → **till**.
 
-- Barcode scanning: USB / wireless HID keyboard-wedge capture with scanner-vs-typing detection, optional camera scanning (BarcodeDetector API), serial scanner events over WebSocket. Scans are parsed by the bridge (EAN-13 check digit, price/weight embedded barcodes).
-- Receipt printing and test print.
-- Cash drawer open on cash sales / no sale.
-- Scale reading for weighed products.
-- Card payments through the bridge payment-terminal adapter.
-- Pushes the live cart to the customer display (`/customer-display` route renders the customer-facing screen).
-- Sends orders to the kitchen.
+Till features:
 
+- Category tiles (dark teal, child categories lighter) and product tiles with button colours, search / manual barcode entry, popup notes, age-restriction prompt.
+- Basket: quantities, line notes, item and basket discounts (4 modes, reasons with default %), modifiers popup (min/max per group), variable price prompt, Delete (unordered) vs Void (ordered, with void tickets), refund without receipt (reason required), refund with receipt (receipt code lookup, refundable quantities), customer attach / quick add, mandatory customer per device, dining option (Eat In / Take Away / Delivery, eat-out pricing).
+- Hospitality: tabs and table plan screen (free / occupied with timer and amount), Order (kitchen/bar tickets per order channel, routed to configured order printers through the device bridge and posted to the bridge kitchen board for KDS screens), print bill, hold / recall.
+- Pay screen: split tenders, keypad and quick cash, change due, integrated card through the bridge payment terminal (mock terminal), receipt print and cash drawer through the bridge.
+- Cash: No Sale, petty cash, float adjustments, End of Day (checklist, totals, counted vs expected, blind EOD for roles without the report permission, printed report).
+- Offline: when the server is unreachable a sale can still be paid (cash / card); it is stored on the till and pushed with `/v1/sync/push` (idempotent by clientRef) when the connection returns. Totals use the same calculation engine as the server (`src/lib/calc.ts`, ported from epos-backend).
+- Settings: hardware assignment (receipt printer, drawer, terminal, customer display), test print, order printer setup wizard (type → connection → channels & copies → test), cloud sync and offline queue.
+- Customer display at `/customer-display` follows the basket in real time.
+
+Hardware is reached only through the local device bridge (epos-device-integration). Only its simulators and virtual devices have been exercised; nothing has been verified on real devices.
 
 ## Epos repositories
 
