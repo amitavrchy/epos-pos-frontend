@@ -1,0 +1,2 @@
+html, body, #root { margin: 0; height: 100%; }
+body { -webkit-tap-highlight-color: transparent; user-select: none; }
